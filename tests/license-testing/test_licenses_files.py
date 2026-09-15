@@ -32,15 +32,14 @@ class TestLicenseIdentificationFromFiles:
         if not license_path.exists():
             pytest.skip(f"License file not found: {license_path}")
 
-        with open(license_path, 'rb') as f:
-            files = {
-                'file': (license_file, f, 'text/plain')
-            }
+        with open(license_path, 'r', encoding='utf-8') as f:
+            content = f.read()
 
-            response = requests.post(
-                f"{api_base}/licenses/identify",
-                files=files
-            )
+        response = requests.post(
+            f"{api_base}/licenses/identify",
+            data=content,
+            headers={"Content-Type": "text/plain"},
+        )
 
         assert response.status_code == 200, \
             f"Expected 200 for {license_file}, got {response.status_code}: {response.text}"

@@ -1,0 +1,48 @@
+# taken from: https://github.com/guacsec/trustify-helm-charts/blob/main/values-importers.yaml
+$schema: "charts/trustify/values.schema.json"
+
+appDomain: asdf
+tracing: {}
+
+modules:
+  createImporters:
+    enabled: true
+    importers:
+      redhat-sboms:
+        sbom:
+          description: All Red Hat SBOMs
+          period: 1d
+          source: https://security.access.redhat.com/data/sbom/v1/
+          keys:
+            - https://security.access.redhat.com/data/97f5eac4.txt#77E79ABE93673533ED09EBE2DCE3823597F5EAC4
+          disabled: true
+          fetchRetries: 50
+      redhat-csaf:
+        csaf:
+          description: All Red Hat CSAF data
+          period: 1d
+          source: redhat.com
+          disabled: true
+          fetchRetries: 50
+          onlyPatterns:
+            - "^rhsa-202[0-5]:"
+      cve:
+        cve:
+          description: CVE list v5
+          period: 1d
+          source: https://github.com/matejnesuta/cvelistV5
+          disabled: false
+      osv-github:
+        osv:
+          description: GitHub Advisory Database
+          period: 1d
+          source: https://github.com/matejnesuta/advisory-database
+          path: advisories
+          disabled: false
+      quay-redhat-user-workloads:
+        quay:
+          description: SBOMs from konflux image attachments
+          period: 1d
+          source: quay.io
+          namespace: redhat-user-workloads
+          disabled: true

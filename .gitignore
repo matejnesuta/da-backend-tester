@@ -73,6 +73,8 @@ tests/**/testfiles/**/__pycache__/
 tests/**/testfiles/**/.pytest_cache/
 tests/**/testfiles/**/venv/
 tests/**/testfiles/**/.pnpm-store/
+tests/**/testfiles/**/.yarn/
+tests/**/testfiles/**/.pnp.cjs
 
 # Old test failure cache
 testfiles/.test-failures.json

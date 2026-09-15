@@ -14,10 +14,13 @@ from src.tester.discovery import TestDiscovery
 from src.tester.runner import ClientRunner
 
 
-# Load environment variables
-env_path = Path(__file__).parent / ".env"
-if env_path.exists():
-    load_dotenv(env_path)
+# Load environment variables — check local dir first, then project root
+_local_env = Path(__file__).parent / ".env"
+_root_env = Path(__file__).parents[2] / ".env"
+for _env_path in (_local_env, _root_env):
+    if _env_path.exists():
+        load_dotenv(_env_path, override=False)
+        break
 
 
 def _deep_sort(obj):
@@ -52,6 +55,8 @@ def normalize_result(result, strip_licenses=True):
     if isinstance(normalized, dict):
         if "metadata" in normalized and "timestamp" in normalized["metadata"]:
             del normalized["metadata"]["timestamp"]
+
+        normalized.pop("packageManager", None)
 
         # Only strip licenses for non-license analysis
         if strip_licenses:
@@ -246,7 +251,25 @@ def pytest_configure(config):
 
 def pytest_collection_modifyitems(config, items):
     """Modify test collection to add markers automatically"""
+    ecosystems = config.getoption("--ecosystem")
+
+    # Map workspace test classes to the ecosystems they require
+    _WORKSPACE_CLASS_ECOSYSTEMS = {
+        "TestBatchAnalysis": {"npm", "pnpm"},
+        "TestLockFileWalkUp": {"npm"},
+    }
+
+    selected, deselected = [], []
     for item in items:
+        if ecosystems is not None:
+            cls = getattr(item, "cls", None)
+            cls_name = cls.__name__ if cls is not None else ""
+            if cls_name in _WORKSPACE_CLASS_ECOSYSTEMS:
+                relevant = _WORKSPACE_CLASS_ECOSYSTEMS[cls_name]
+                if not relevant.intersection(ecosystems):
+                    deselected.append(item)
+                    continue
+
         # Add markers based on test parameters
         if hasattr(item, 'callspec'):
             params = item.callspec.params
@@ -259,3 +282,9 @@ def pytest_collection_modifyitems(config, items):
                     item.add_marker(pytest.mark.stack)
                 elif analysis_type == AnalysisType.LICENSE:
                     item.add_marker(pytest.mark.license)
+
+        selected.append(item)
+
+    if deselected:
+        config.hook.pytest_deselected(items=deselected)
+    items[:] = selected

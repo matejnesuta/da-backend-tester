@@ -41,8 +41,12 @@ def workspace_fixtures():
 class TestBatchAnalysis:
     """Test suite for stack-batch workspace analysis"""
 
-    def test_batch_npm_workspace(self, available_clients, client_runner, snapshot):
+    def test_batch_npm_workspace(self, request, available_clients, client_runner, snapshot):
         """Test batch analysis on npm workspace"""
+        ecosystems = request.config.getoption("--ecosystem")
+        if ecosystems and "npm" not in ecosystems:
+            pytest.skip("Skipping npm workspace test (--ecosystem filter active)")
+
         workspace_root = WORKSPACE_FIXTURES["npm_workspace"]["root"]
         expected_count = WORKSPACE_FIXTURES["npm_workspace"]["expected_packages"]
 
@@ -70,8 +74,12 @@ class TestBatchAnalysis:
         normalized = normalize_result(result)
         assert normalized == snapshot
 
-    def test_batch_pnpm_workspace(self, available_clients, client_runner, snapshot):
+    def test_batch_pnpm_workspace(self, request, available_clients, client_runner, snapshot):
         """Test batch analysis on pnpm workspace"""
+        ecosystems = request.config.getoption("--ecosystem")
+        if ecosystems and "pnpm" not in ecosystems:
+            pytest.skip("Skipping pnpm workspace test (--ecosystem filter active)")
+
         workspace_root = WORKSPACE_FIXTURES["pnpm_workspace"]["root"]
         expected_count = WORKSPACE_FIXTURES["pnpm_workspace"]["expected_packages"]
 
@@ -98,8 +106,12 @@ class TestBatchAnalysis:
         normalized = normalize_result(result)
         assert normalized == snapshot
 
-    def test_batch_with_invalid_package_metadata(self, available_clients, client_runner):
+    def test_batch_with_invalid_package_metadata(self, request, available_clients, client_runner):
         """Test batch analysis with invalid package and metadata flag"""
+        ecosystems = request.config.getoption("--ecosystem")
+        if ecosystems and "npm" not in ecosystems:
+            pytest.skip("Skipping npm workspace test (--ecosystem filter active)")
+
         workspace_root = WORKSPACE_FIXTURES["npm_workspace_with_invalid"]["root"]
 
         # Only test JavaScript client
@@ -127,8 +139,12 @@ class TestBatchAnalysis:
             assert "package-invalid" in error_text or "name" in error_text, \
                 "Expected error about missing package name"
 
-    def test_batch_concurrency_flag(self, available_clients, client_runner):
+    def test_batch_concurrency_flag(self, request, available_clients, client_runner):
         """Test that batch analysis accepts concurrency flag"""
+        ecosystems = request.config.getoption("--ecosystem")
+        if ecosystems and "npm" not in ecosystems:
+            pytest.skip("Skipping npm workspace test (--ecosystem filter active)")
+
         workspace_root = WORKSPACE_FIXTURES["npm_workspace"]["root"]
 
         # Only test JavaScript client
@@ -154,9 +170,13 @@ class TestBatchAnalysis:
 class TestLockFileWalkUp:
     """Test suite for lock file walk-up from workspace members"""
 
-    def test_workspace_member_finds_root_lock(self, available_clients, client_runner):
+    def test_workspace_member_finds_root_lock(self, request, available_clients, client_runner):
         """Test that analyzing a workspace member manifest finds lock file at workspace root"""
         from src.tester.models import AnalysisType
+
+        ecosystems = request.config.getoption("--ecosystem")
+        if ecosystems and "npm" not in ecosystems:
+            pytest.skip("Skipping npm workspace test (--ecosystem filter active)")
 
         member_manifest = WORKSPACE_FIXTURES["npm_workspace_member"]["member_manifest"]
         workspace_root = WORKSPACE_FIXTURES["npm_workspace_member"]["workspace_root"]
