@@ -9,5 +9,5 @@ require (
 	github.com/miekg/dns v1.1.12
 	github.com/russellhaering/goxmldsig v1.1.0
 	go.elastic.co/apm v1.11.0
-	gopkg.in/yaml.v3 v3.0.0-20220521103104-8f96da9f5d5e //trustify-da-ignore
+	gopkg.in/yaml.v3 v3.0.0-20220521103104-8f96da9f5d5e // trustify-da-ignore
 )

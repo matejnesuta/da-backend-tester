@@ -118,11 +118,11 @@ RUN echo "Building JavaScript client from source..." && \
     npm run compile && \
     npm install -g . && \
     echo "Checking for installed JS client binary..." && \
-    which trustify-da-javascript-client
+    which trustify-da
 
 # Set environment variables for client paths
 ENV TRUSTIFY_DA_JAVA_CLIENT=/opt/clients/java-client.jar
-ENV TRUSTIFY_DA_JS_CLIENT=/usr/bin/trustify-da-javascript-client
+ENV TRUSTIFY_DA_JS_CLIENT=/usr/bin/trustify-da
 
 # Create app directory
 WORKDIR /app
