@@ -195,6 +195,7 @@ class TestLicenseSpdxEndpoint:
         ("Artistic-2.0", "PERMISSIVE"),
         ("0BSD", "PERMISSIVE"),
         ("BSL-1.0", "PERMISSIVE"),
+        ("Unicode-DFS-2016", "PERMISSIVE"),
         # Weak copyleft licenses
         ("LGPL-2.0", "WEAK_COPYLEFT"),
         ("LGPL-2.1", "WEAK_COPYLEFT"),
@@ -356,3 +357,120 @@ class TestLicenseCategorization:
                 result = response.json()
                 assert result["category"] == "STRONG_COPYLEFT", \
                     f"{license_id} should be STRONG_COPYLEFT, got {result['category']}"
+
+
+VALID_CATEGORIES = ["PERMISSIVE", "WEAK_COPYLEFT", "STRONG_COPYLEFT", "UNKNOWN"]
+
+
+@pytest.mark.license_api
+class TestLicenseRefCaseSensitivity:
+    """Tests for 'LicenseRef-' names differing only by letter case
+
+    Regression coverage: an SPDX 2.3 SBOM declaring both
+    'LicenseRef-MIT-License' and 'LicenseRef-MIT-license' is rejected. SPDX
+    license identifiers are case sensitive, so these are two distinct, valid
+    names and neither may be rejected or collapsed into the other.
+    """
+
+    @pytest.mark.parametrize("license_ref", [
+        "LicenseRef-MIT-License",
+        "LicenseRef-MIT-license",
+        "LicenseRef-mit-license",
+        "LicenseRef-MIT-LICENSE",
+    ])
+    def test_license_ref_is_accepted(self, api_base, license_ref):
+        """Each case variant of a LicenseRef name is handled, not rejected"""
+        response = requests.get(f"{api_base}/licenses/{license_ref}")
+
+        assert response.status_code == 200, \
+            f"Expected 200 for {license_ref}, got {response.status_code}: {response.text}"
+
+        result = response.json()
+
+        assert "expression" in result
+        assert "name" in result
+        assert "category" in result
+        assert result["category"] in VALID_CATEGORIES, \
+            f"Unexpected category for {license_ref}: {result['category']}"
+
+    @pytest.mark.parametrize("license_ref", [
+        "LicenseRef-MIT-License",
+        "LicenseRef-MIT-license",
+    ])
+    def test_license_ref_casing_is_preserved(self, api_base, license_ref):
+        """The response echoes back the exact casing that was requested
+
+        A case-insensitive lookup or cache key would return the other variant's
+        casing here.
+        """
+        response = requests.get(f"{api_base}/licenses/{license_ref}")
+
+        assert response.status_code == 200, \
+            f"Expected 200 for {license_ref}, got {response.status_code}: {response.text}"
+
+        result = response.json()
+        assert result["expression"] == license_ref, \
+            f"Expected expression '{license_ref}', got '{result['expression']}'"
+
+    def test_case_differing_license_refs_are_distinct(self, api_base):
+        """Two LicenseRef names differing only by case resolve independently
+
+        Requesting them back to back must not make the second one inherit the
+        first one's result.
+        """
+        upper = "LicenseRef-MIT-License"
+        lower = "LicenseRef-MIT-license"
+
+        upper_result = requests.get(f"{api_base}/licenses/{upper}")
+        lower_result = requests.get(f"{api_base}/licenses/{lower}")
+
+        assert upper_result.status_code == 200, \
+            f"Expected 200 for {upper}, got {upper_result.status_code}: {upper_result.text}"
+        assert lower_result.status_code == 200, \
+            f"Expected 200 for {lower}, got {lower_result.status_code}: {lower_result.text}"
+
+        assert upper_result.json()["expression"] == upper
+        assert lower_result.json()["expression"] == lower
+
+        # Requesting the first one again must still return the first one
+        repeat = requests.get(f"{api_base}/licenses/{upper}")
+        assert repeat.status_code == 200
+        assert repeat.json()["expression"] == upper, \
+            "Second lookup of the lowercase variant overwrote the uppercase result"
+
+    @pytest.mark.parametrize("expression", [
+        # Both case variants in a single expression (the reported SBOM shape)
+        "LicenseRef-MIT-License AND LicenseRef-MIT-license",
+        "LicenseRef-MIT-License OR LicenseRef-MIT-license",
+        # Mixed with a known SPDX identifier
+        "MIT AND LicenseRef-MIT-License",
+        "MIT AND LicenseRef-MIT-license",
+    ])
+    def test_expression_with_case_differing_license_refs(self, api_base, expression):
+        """Expressions combining case-differing LicenseRef names are accepted"""
+        response = requests.get(f"{api_base}/licenses/{expression}")
+
+        assert response.status_code == 200, \
+            f"Expected 200 for '{expression}', got {response.status_code}: {response.text}"
+
+        result = response.json()
+        assert "category" in result
+        assert result["category"] in VALID_CATEGORIES, \
+            f"Unexpected category for '{expression}': {result['category']}"
+
+    @pytest.mark.parametrize("license_ref,other_ref", [
+        ("LicenseRef-Apache-License", "LicenseRef-Apache-license"),
+        ("LicenseRef-GPL-License", "LicenseRef-GPL-license"),
+        ("LicenseRef-Custom", "LicenseRef-custom"),
+    ])
+    def test_case_differing_license_refs_are_not_mit_specific(
+        self, api_base, license_ref, other_ref
+    ):
+        """The case-sensitivity contract holds for any LicenseRef name"""
+        for ref in (license_ref, other_ref):
+            response = requests.get(f"{api_base}/licenses/{ref}")
+
+            assert response.status_code == 200, \
+                f"Expected 200 for {ref}, got {response.status_code}: {response.text}"
+            assert response.json()["expression"] == ref, \
+                f"Expected expression '{ref}', got '{response.json()['expression']}'"
