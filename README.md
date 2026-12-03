@@ -7,12 +7,15 @@ Automated testing framework for [Trustify DA Java Client](https://github.com/gua
 This tester validates **backend response consistency** across multiple package ecosystems using snapshot testing:
 
 - **Maven** (Java)
-- **Gradle** (Java)
+- **Gradle** (Groovy & Kotlin DSL)
 - **NPM** (JavaScript/Node.js)
 - **pnpm** (JavaScript/Node.js)
 - **Yarn** (Classic & Berry)
 - **Go Modules** (Golang)
 - **pip** (Python)
+- **Poetry** (Python)
+- **uv** (Python)
+- **Cargo** (Rust)
 
 ### How It Works
 
@@ -28,34 +31,51 @@ The tester uses **snapshot testing** (via [syrupy](https://github.com/syrupy-pro
 
 ```
 .
-├── src/
-│   └── tester/
-│       ├── models.py       # Data models (TestCase, AnalysisType, ClientType)
-│       ├── config.py       # Configuration constants
-│       ├── discovery.py    # Test case discovery logic
-│       └── runner.py       # Client execution
-├── deploy/                 # Container deployment files
-│   ├── Dockerfile          # Container image definition
-│   ├── entrypoint.sh       # Container entrypoint
-│   ├── generate-lockfiles.sh   # Lock file generation for JS ecosystems
-│   ├── generate-python-venvs.sh # Virtual env generation for pip ecosystem
-│   └── generate-all.sh     # Parallel generation wrapper
-├── testfiles/              # Test data directory
-│   ├── ecosystems/         # Test cases organized by package ecosystem
-│   │   ├── maven/
-│   │   ├── npm/
-│   │   ├── pip/
-│   │   └── ...
-│   └── licenses/           # Sample license files (for optional license tests)
-├── tests/                  # Optional/separate test suites
-│   └── licenses/           # License API endpoint tests (see tests/licenses/README.md)
-├── __snapshots__/          # Syrupy snapshot files (committed to git)
-├── test_vulnerability_analysis.py  # Main: Vulnerability analysis tests
-├── test_workspace_analysis.py      # Main: Workspace batch analysis tests
-├── conftest.py             # Pytest fixtures and configuration
-├── pytest.ini              # Pytest settings
-├── manage-container.sh     # Container build/management script
-├── run-in-container.sh     # Container test runner wrapper
+├── tests/
+│   ├── client-testing/         # Client validation suite (default)
+│   │   ├── src/tester/         # Test infrastructure
+│   │   │   ├── models.py       # Data models (TestCase, AnalysisType, ClientType)
+│   │   │   ├── config.py       # Configuration constants
+│   │   │   ├── discovery.py    # Test case discovery logic
+│   │   │   └── runner.py       # Client execution
+│   │   ├── testfiles/          # Test data organized by ecosystem
+│   │   │   ├── maven/
+│   │   │   ├── npm/
+│   │   │   ├── cargo/
+│   │   │   ├── poetry/
+│   │   │   ├── uv/
+│   │   │   ├── license-detection/
+│   │   │   └── ...
+│   │   ├── __snapshots__/      # Syrupy snapshot files (committed to git)
+│   │   ├── test_vulnerability_analysis.py
+│   │   ├── test_workspace_analysis.py
+│   │   ├── test_license_detection.py
+│   │   ├── conftest.py
+│   │   ├── pytest.ini
+│   │   └── WORKSPACE_TESTING.md
+│   │
+│   └── license-testing/        # License API endpoint suite
+│       ├── testfiles/          # Sample license files
+│       ├── test_licenses.py
+│       ├── test_licenses_integration.py
+│       ├── test_licenses_files.py
+│       └── conftest.py
+│
+├── deploy/                     # Container deployment files
+│   ├── Dockerfile
+│   ├── entrypoint.sh
+│   ├── generate-lockfiles.sh
+│   ├── generate-python-venvs.sh
+│   └── generate-all.sh
+├── infra/                      # Infrastructure helpers
+│   ├── docker-compose.application.yml
+│   └── values-importers.yaml
+├── tools/                      # Developer utilities
+│   └── echo_server.py          # HTTP echo server for debugging clients
+├── conftest.py                 # Root pytest config (suite routing)
+├── pytest.ini                  # Root pytest settings
+├── manage-container.sh         # Container build/management script
+├── run-in-container.sh         # Container test runner wrapper
 └── README.md
 ```
 
@@ -66,7 +86,7 @@ The tester uses **snapshot testing** (via [syrupy](https://github.com/syrupy-pro
 #### Option 1: Using Container (Recommended)
 
 The containerized approach provides a **self-contained environment** with:
-- All package managers (Java, Node.js, Maven, Gradle, npm, pnpm, Yarn, Go, Python)
+- All package managers (Java, Node.js, Maven, Gradle, npm, pnpm, Yarn, Go, Python, Cargo)
 - **Pre-built Trustify DA clients** (Java and JavaScript) from source
 
 **First time setup:**
@@ -77,17 +97,20 @@ chmod +x run-in-container.sh manage-container.sh
 # Create .env file with required configuration
 cp .env.example .env
 # Edit .env and set at minimum:
-#   GITHUB_TOKEN       - GitHub token for building Java client dependencies
+#   GITHUB_TOKEN            - GitHub token for building Java client dependencies
 #   TRUSTIFY_DA_BACKEND_URL - URL of the Trustify DA backend
 
 # Build the container image (includes building clients from source)
 ./manage-container.sh build
 ```
 
-**Run tests:**
+**Run client tests (default):**
 ```bash
-# Run all tests
+# Run all client tests
 ./run-in-container.sh
+
+# Run with suite flag explicitly
+./run-in-container.sh --suite client
 
 # Test specific ecosystem
 ./run-in-container.sh --ecosystem maven
@@ -99,11 +122,21 @@ cp .env.example .env
 ./run-in-container.sh --ecosystem maven --ecosystem npm
 ```
 
+**Run license API tests:**
+```bash
+export TRUSTIFY_DA_BACKEND_URL=https://your-backend
+./run-in-container.sh --suite license
+
+# With pytest flags
+./run-in-container.sh --suite license -v
+./run-in-container.sh --suite license -m license_api
+```
+
 The wrapper script:
 - Auto-detects Docker or Podman
 - Builds the container image if needed (clones and builds clients from source)
-- Mounts your testfiles directory into the container
-- Mounts the `__snapshots__/` directory so snapshots persist to the host
+- Mounts the appropriate testfiles directory into the container
+- Mounts the `tests/client-testing/__snapshots__/` directory so snapshots persist to the host
 - Passes all arguments through to pytest
 
 **Optional: Override built-in clients**
@@ -125,31 +158,30 @@ Run tests directly on your host machine (requires all dependencies installed plu
 export TRUSTIFY_DA_JAVA_CLIENT=/path/to/trustify-da-java-client.jar
 export TRUSTIFY_DA_JS_CLIENT=/path/to/trustify-da-js-client
 
-# Run all tests
-python -m pytest
+# Run all client tests
+python -m pytest tests/client-testing/
 
 # Test specific ecosystem
-python -m pytest --ecosystem maven
+python -m pytest tests/client-testing/ --ecosystem maven
 
 # Test specific client
-python -m pytest --client java
+python -m pytest tests/client-testing/ --client java
 
-# Test multiple ecosystems
-python -m pytest --ecosystem maven --ecosystem npm
-
-# Custom testfiles directory
-python -m pytest --testfiles-dir /path/to/testfiles
+# Run license API tests
+export TRUSTIFY_DA_BACKEND_URL=https://your-backend
+python -m pytest tests/license-testing/
 ```
 
 ### Command-line Options
 
 ```
---testfiles-dir PATH        Path to testfiles directory (default: ./testfiles)
+--suite TYPE                Choose test suite: client (default) or license
+--testfiles-dir PATH        Path to testfiles directory
 --java-client PATH          Path to Java client JAR
 --js-client PATH            Path to JavaScript client
 --ecosystem NAME            Test only specific ecosystem (can be repeated)
---client TYPE               Test only specific client: java or javascript
---snapshot-update            Update snapshots with current client output (syrupy flag)
+--client TYPE               Test only specific client: java or javascript (can be repeated)
+--snapshot-update           Update snapshots with current client output (syrupy flag)
 ```
 
 ### Snapshot Testing Workflow
@@ -169,7 +201,13 @@ python -m pytest --testfiles-dir /path/to/testfiles
 ./run-in-container.sh --snapshot-update -n 1 --ecosystem maven
 ```
 
-Snapshots are stored in the `__snapshots__/` directory at the project root. This directory is mounted into the container so updates persist to the host and can be committed to git.
+Snapshots are stored in `tests/client-testing/__snapshots__/`. This directory is mounted into the container so updates persist to the host and can be committed to git.
+
+**Typical workflow when the backend changes:**
+1. Run tests - review failures to verify changes are intentional
+2. Update snapshots: `./run-in-container.sh --snapshot-update`
+3. Re-run tests to verify all pass: `./run-in-container.sh`
+4. Commit updated snapshots: `git add tests/client-testing/__snapshots__/ && git commit -m "Update snapshots for backend vX.Y.Z"`
 
 ### License Testing
 
@@ -177,7 +215,7 @@ The tester includes two types of license tests:
 
 #### 1. License Snapshot Tests
 
-License analysis tests run alongside vulnerability and batch tests in `test_vulnerability_analysis.py`:
+License analysis tests run alongside vulnerability tests in `tests/client-testing/test_vulnerability_analysis.py`:
 
 ```bash
 # Run all tests (includes license, component, stack, and batch)
@@ -193,15 +231,9 @@ License analysis tests run alongside vulnerability and batch tests in `test_vuln
 ./run-in-container.sh -m license --snapshot-update
 ```
 
-**Key differences from vulnerability tests:**
-- Uses the same manifest files from `testfiles/ecosystems/`
-- Invokes clients with the `license` subcommand instead of `component` or `stack`
-- Preserves license data in snapshots (vulnerability tests strip licenses)
-- Stored in separate snapshot files, so updating license snapshots won't affect vulnerability snapshots
-
 #### 2. License Detection Behavior Tests
 
-Tests in `test_license_detection.py` validate license detection behavior using dedicated test cases:
+Tests in `tests/client-testing/test_license_detection.py` validate license detection behavior:
 
 ```bash
 # Run license detection tests
@@ -218,43 +250,58 @@ These tests verify:
 - **Mismatch detection** - When manifest and LICENSE file declare different licenses
 - **Ecosystem-specific behavior** - Go, Gradle, Python always use LICENSE file
 
-Test cases are in `testfiles/license-detection/` with scenarios for:
-- License in manifest only
-- License in LICENSE file only
-- Both matching (no mismatch)
-- Both mismatched (mismatch=true)
+Test cases are in `tests/client-testing/testfiles/license-detection/` with scenarios for each detection mode.
 
-**Note:** The `license` subcommand reads only the manifest and LICENSE files, so lockfiles (package-lock.json, go.sum, etc.) are not required for these tests. If you need to add them, use the lockfile generation scripts in `deploy/`.
+#### 3. License API Tests
+
+Tests in `tests/license-testing/` validate the backend's license API endpoints directly via HTTP (no clients needed):
+
+```bash
+export TRUSTIFY_DA_BACKEND_URL=https://your-backend
+./run-in-container.sh --suite license
+python -m pytest tests/license-testing/
+```
+
+Tests `/licenses`, `/licenses/{spdx}`, and `/licenses/identify` endpoints.
 
 **Test markers:**
-- `@pytest.mark.license` - License analysis tests
+- `@pytest.mark.license` - License snapshot tests
+- `@pytest.mark.license_detection` - License detection behavior tests
 - `@pytest.mark.component` - Component vulnerability tests
 - `@pytest.mark.stack` - Stack vulnerability tests
 
-**Typical workflow when the backend changes:**
-1. Run tests - review failures to verify changes are intentional
-2. Update snapshots: `./run-in-container.sh --snapshot-update`
-3. Re-run tests to verify all pass: `./run-in-container.sh`
-4. Commit updated snapshots: `git add __snapshots__/ && git commit -m "Update snapshots for backend vX.Y.Z"`
+### Workspace / Monorepo Testing
+
+Workspace tests cover JavaScript monorepos (npm/pnpm) and Cargo workspaces. See `tests/client-testing/WORKSPACE_TESTING.md` for full details.
+
+```bash
+# Run workspace tests
+./run-in-container.sh --ecosystem npm --ecosystem pnpm
+
+# Run only batch workspace tests
+./run-in-container.sh -k batch
+```
 
 ## Test Case Format
 
-Each test case directory should contain a manifest file (e.g., `pom.xml`, `package.json`, `go.mod`).
+Each test case directory should contain a manifest file (e.g., `pom.xml`, `package.json`, `Cargo.toml`).
 
-Example:
 ```
-testfiles/
-  ecosystems/
-    maven/
-      pom_deps_with_no_ignore/
-        pom.xml
-    npm/
-      package_json_deps_without_exhortignore_object/
-        package.json
-  licenses/
-    LICENSE-MIT
-    LICENSE-Apache-2.0
-    ...
+tests/client-testing/testfiles/
+  maven/
+    pom_deps_with_no_ignore/
+      pom.xml
+  npm/
+    package_json_deps_without_exhortignore_object/
+      package.json
+  cargo/
+    cargo_single_crate_no_ignore/
+      Cargo.toml
+      Cargo.lock
+  poetry/
+    poetry_deps_basic/
+      pyproject.toml
+      poetry.lock
 ```
 
 ## Container Architecture
@@ -263,33 +310,30 @@ The container is **fully self-contained** and builds the Trustify DA clients fro
 
 ```
 Container Build Process:
-1. Install dependencies (Java, Node.js, Maven, Gradle, Python, etc.)
+1. Install dependencies (Java, Node.js, Maven, Gradle, Python, Go, Cargo, etc.)
 2. Clone trustify-da-java-client repo -> build with Maven -> package JAR
 3. Clone trustify-da-javascript-client repo -> build with npm -> install globally
 4. Copy test framework code
 5. Generate lock files for JS ecosystem test cases (npm, pnpm, yarn)
-6. Generate Python virtual environments for pip ecosystem test cases
+6. Generate Python virtual environments for pip/poetry/uv ecosystem test cases
 
-Runtime Volume Mounts:
-Host Machine          Container
-─────────────        ──────────
-./testfiles/  ─────> /testfiles/      (includes ecosystems/ and licenses/)
-./__snapshots__/ ──> /app/__snapshots__/
+Runtime Volume Mounts (client suite):
+Host Machine                              Container
+────────────────────────────────         ──────────
+./tests/client-testing/testfiles/ ──────> /testfiles/
+./tests/client-testing/__snapshots__/ ─> /app/tests/client-testing/__snapshots__/
+
+Runtime Volume Mounts (license suite):
+Host Machine                              Container
+────────────────────────────────         ──────────
+./tests/license-testing/testfiles/ ─────> /testfiles/
 
 Built-in Clients:
 /opt/clients/java-client.jar              (built from source)
 /usr/local/bin/trustify-da-javascript-client  (built from source)
 ```
 
-When you run `./run-in-container.sh`, it:
-1. Detects your container runtime (Docker or Podman)
-2. Builds the image if it doesn't exist (including building clients from source)
-3. Mounts your testfiles and snapshots directories into the container
-4. Executes pytest with your arguments
-
 ### Container Management
-
-Use the `manage-container.sh` script for building and managing the container image:
 
 ```bash
 # Build the container
@@ -298,7 +342,7 @@ Use the `manage-container.sh` script for building and managing the container ima
 # Rebuild from scratch (removes old image first)
 ./manage-container.sh rebuild
 
-# Build without cache (slower but ensures fresh build)
+# Build without cache
 ./manage-container.sh build --no-cache
 
 # Remove the container image
@@ -336,8 +380,6 @@ cp .env.example .env
 
 The `.env` file is loaded automatically by both `run-in-container.sh` and `manage-container.sh`.
 
-See `.env.example` for all available options and documentation.
-
 ### Environment Variables
 
 | Variable | Description |
@@ -347,23 +389,23 @@ See `.env.example` for all available options and documentation.
 | `TRUSTIFY_DA_JAVA_CLIENT` | Path to Java client JAR (overrides built-in) |
 | `TRUSTIFY_DA_JS_CLIENT` | Path to JavaScript client executable (overrides built-in) |
 
-## Additional Test Suites
+## Developer Tools
 
-The main tests (above) validate DA client behavior against the backend using ecosystem test cases.
+**`tools/echo_server.py`** — A simple HTTP echo server that logs all incoming requests to stdout. Useful for inspecting what the DA clients actually send to the backend:
 
-**Optional separate test suites** in `tests/` directory:
+```bash
+python tools/echo_server.py
+# Then point TRUSTIFY_DA_BACKEND_URL=http://localhost:8082 at it
+```
 
-- **`tests/licenses/`** - Backend license API endpoint tests (HTTP-based, no clients needed)
-  - Tests `/licenses`, `/licenses/{spdx}`, `/licenses/identify` endpoints
-  - See [`tests/licenses/README.md`](tests/licenses/README.md) for usage
-  - Run with: `python -m pytest tests/licenses/ -v`
+**`infra/docker-compose.application.yml`** — Docker Compose file for running the full application stack (Trustify DA backend + dependencies) for integration testing.
 
 ## Claude Code Skills
 
-If you're using [Claude Code](https://claude.ai/code), this repository includes custom skills to help with testing workflows:
+If you're using [Claude Code](https://claude.com/claude-code), this repository includes custom skills to help with testing workflows:
 
 - **`/create-test`** - Interactively create new test cases with proper structure
-- **`/verify-tests`** - Validate existing test cases and find issues  
+- **`/verify-tests`** - Validate existing test cases and find issues
 - **`/review-snapshots`** - Analyze snapshot differences and decide whether to accept changes
 - **`/validate-snapshot`** - Verify snapshot content matches manifest (checks dev deps excluded, ignore flags respected, cross-ecosystem consistency)
 
